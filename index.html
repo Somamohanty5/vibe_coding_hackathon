@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CoBot Guard — FANUC CR-7iA/L</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@400;600;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#080d18;--panel:#0f1829;--border:#1a2840;
+  --accent:#00d4ff;--warn:#ffaa00;--danger:#ff3355;--ok:#00e676;
+  --text:#dde6f0;--muted:#4a6080;
+  --mono:'Share Tech Mono',monospace;--sans:'Barlow',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);overflow-x:hidden}
+body::before{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:linear-gradient(rgba(0,212,255,.025) 1px,transparent 1px),
+             linear-gradient(90deg,rgba(0,212,255,.025) 1px,transparent 1px);
+  background-size:48px 48px;
+}
+.page{position:relative;z-index:1;max-width:1380px;margin:0 auto;padding:20px}
+
+header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:16px 22px;margin-bottom:18px;
+  background:var(--panel);border:1px solid var(--border);border-radius:12px;
+  border-left:4px solid var(--accent);
+}
+.logo h1{font-size:1.4rem;font-weight:900;color:var(--accent);letter-spacing:.08em;text-transform:uppercase}
+.logo p{font-size:.72rem;color:var(--muted);font-family:var(--mono);margin-top:2px}
+.hdr-right{display:flex;align-items:center;gap:14px}
+.live-dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);animation:blink 2s infinite}
+.live-dot.alert{background:var(--danger);box-shadow:0 0 14px var(--danger)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+#hdr-status{font-family:var(--mono);font-size:.8rem;color:var(--muted)}
+#hdr-row{font-family:var(--mono);font-size:.95rem;font-weight:700;color:var(--accent)}
+
+.controls{display:flex;gap:10px;align-items:center;margin-bottom:18px;flex-wrap:wrap}
+.btn{padding:8px 18px;border-radius:8px;border:none;cursor:pointer;font-family:var(--sans);font-weight:700;font-size:.82rem;transition:all .2s}
+.btn-start{background:var(--accent);color:var(--bg)}
+.btn-start:hover{background:#33ddff;transform:translateY(-1px)}
+.btn-out{background:transparent;color:var(--text);border:1px solid var(--border)}
+.btn-out:hover{border-color:var(--accent);color:var(--accent)}
+select{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:7px 12px;font-family:var(--mono);font-size:.78rem;cursor:pointer}
+#alert-count{font-family:var(--mono);font-size:.82rem;color:var(--warn);margin-left:auto}
+
+/* loading */
+#loading{text-align:center;padding:60px;font-family:var(--mono);color:var(--muted);font-size:.9rem}
+.spinner{display:inline-block;width:30px;height:30px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;margin-bottom:14px}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* joint pills */
+.joint-row{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:18px}
+@media(max-width:800px){.joint-row{grid-template-columns:repeat(3,1fr)}}
+.joint-pill{
+  background:var(--panel);border:1px solid var(--border);border-radius:9px;
+  padding:10px 12px;cursor:pointer;transition:all .2s;position:relative;
+}
+.joint-pill:hover{border-color:var(--accent);transform:translateY(-2px)}
+.joint-pill.firing{border-color:var(--danger);box-shadow:0 0 20px rgba(255,51,85,.3);animation:pflash 1s ease-in-out 3}
+@keyframes pflash{0%,100%{box-shadow:0 0 20px rgba(255,51,85,.3)}50%{box-shadow:0 0 40px rgba(255,51,85,.6)}}
+.pill-joint{font-size:.62rem;font-family:var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
+.pill-name{font-size:.75rem;font-weight:700;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill-row{display:flex;justify-content:space-between;align-items:center}
+.pill-score{font-family:var(--mono);font-size:1rem;font-weight:700}
+.pill-score.ok{color:var(--ok)}.pill-score.warn{color:var(--warn)}.pill-score.danger{color:var(--danger);animation:flash .5s infinite}
+@keyframes flash{0%,100%{opacity:1}50%{opacity:.2}}
+.pill-trend{font-size:.75rem;font-family:var(--mono)}
+.pill-trend.rising{color:var(--danger)}.pill-trend.stable{color:var(--muted)}.pill-trend.falling{color:var(--ok)}
+.pill-bar-wrap{height:3px;background:var(--border);border-radius:2px;margin-top:6px;overflow:hidden}
+.pill-bar{height:100%;border-radius:2px;transition:width .3s,background .3s}
+
+/* charts */
+.main-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:18px}
+.card-hdr{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}
+.card-title{font-size:.95rem;font-weight:700}
+.card-sub{font-size:.7rem;color:var(--muted);margin-top:3px;font-family:var(--mono)}
+.card-legend{font-size:.7rem;color:var(--muted);font-family:var(--mono);text-align:right;line-height:1.6}
+.main-canvas{height:240px}
+.click-tip{font-size:.66rem;color:var(--muted);font-family:var(--mono);text-align:center;margin-top:8px}
+
+/* section */
+.section{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:18px}
+.sec-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.sec-ttl{font-size:.9rem;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:.78rem}
+th{text-align:left;padding:6px 10px;color:var(--muted);font-family:var(--mono);font-size:.63rem;text-transform:uppercase;letter-spacing:.08em;border-bottom:1px solid var(--border)}
+td{padding:8px 10px;border-bottom:1px solid rgba(26,40,64,.5);vertical-align:top}
+tr:last-child td{border-bottom:none}
+tbody tr{cursor:pointer;transition:background .15s}
+tbody tr:hover td{background:rgba(0,212,255,.04)}
+.tag-d{color:var(--danger);font-weight:700;font-family:var(--mono);font-size:.7rem}
+.empty-row{text-align:center;padding:20px;color:var(--muted);font-family:var(--mono);font-size:.78rem}
+
+/* chat */
+.chat-msgs{height:190px;overflow-y:auto;background:rgba(0,0,0,.3);border-radius:8px;padding:12px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}
+.chat-msgs::-webkit-scrollbar{width:3px}
+.chat-msgs::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.msg{max-width:82%;padding:8px 12px;border-radius:8px;font-size:.83rem;line-height:1.5}
+.msg.u{background:rgba(0,212,255,.12);border:1px solid rgba(0,212,255,.25);align-self:flex-end}
+.msg.b{background:rgba(255,255,255,.04);border:1px solid var(--border);align-self:flex-start}
+.msg-lbl{font-size:.62rem;color:var(--muted);margin-bottom:3px;font-family:var(--mono)}
+.quick-row{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px}
+.qbtn{padding:5px 12px;border-radius:20px;background:transparent;border:1px solid var(--border);color:var(--muted);font-size:.73rem;cursor:pointer;font-family:var(--sans);transition:all .2s}
+.qbtn:hover{border-color:var(--accent);color:var(--accent)}
+.input-row{display:flex;gap:8px}
+#cinput{flex:1;background:rgba(0,0,0,.4);border:1px solid var(--border);border-radius:8px;padding:8px 13px;color:var(--text);font-family:var(--sans);font-size:.86rem;outline:none;transition:border-color .2s}
+#cinput:focus{border-color:var(--accent)}
+#csend{padding:8px 16px;background:var(--accent);color:var(--bg);border:none;border-radius:8px;font-weight:700;cursor:pointer;font-family:var(--sans);transition:all .2s}
+#csend:hover{background:#33ddff}
+#csend:disabled{opacity:.4;cursor:not-allowed}
+
+/* modal */
+#overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.9);z-index:999;align-items:center;justify-content:center;backdrop-filter:blur(6px)}
+#overlay.open{display:flex}
+#modal{
+  background:var(--panel);border:1px solid var(--danger);border-radius:16px;
+  padding:0;max-width:800px;width:95%;max-height:92vh;overflow-y:auto;
+  box-shadow:0 0 80px rgba(255,51,85,.3);
+  animation:mpop .4s cubic-bezier(.34,1.56,.64,1);
+}
+#modal::-webkit-scrollbar{width:4px}
+#modal::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+@keyframes mpop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+.m-top{padding:22px 26px 0}
+.m-ico{font-size:2.2rem;text-align:center;margin-bottom:8px}
+.m-ttl{font-size:1.25rem;font-weight:900;color:var(--danger);text-align:center;margin-bottom:3px}
+.m-sub{font-size:.7rem;font-family:var(--mono);color:var(--muted);text-align:center;margin-bottom:16px}
+.m-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.m-block .m-lbl{font-size:.62rem;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-family:var(--mono);margin-bottom:3px}
+.m-block .m-val{font-size:.85rem;color:var(--text);line-height:1.5}
+.m-act{background:rgba(255,51,85,.08);border:1px solid var(--danger);border-radius:8px;padding:11px 14px;font-weight:700;color:var(--danger);font-size:.85rem;margin-bottom:14px}
+
+/* trend badge inside modal */
+.m-trend-row{display:flex;gap:10px;margin-bottom:14px}
+.trend-badge{
+  padding:5px 12px;border-radius:6px;font-family:var(--mono);font-size:.75rem;font-weight:700;
+}
+.trend-badge.rising{background:rgba(255,51,85,.15);color:var(--danger);border:1px solid var(--danger)}
+.trend-badge.stable{background:rgba(74,96,128,.2);color:var(--muted);border:1px solid var(--border)}
+.trend-badge.falling{background:rgba(0,230,118,.1);color:var(--ok);border:1px solid var(--ok)}
+
+/* detail charts */
+.dc-section{padding:0 26px 10px}
+.dc-ttl{font-size:.72rem;font-weight:700;color:var(--muted);font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px}
+.dc-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px}
+.dc-card{background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:8px;padding:11px}
+.dc-lbl{font-size:.63rem;color:var(--muted);font-family:var(--mono);margin-bottom:6px}
+.dc-wrap{height:95px}
+
+/* AE score mini chart inside modal */
+.ae-section{padding:0 26px 10px}
+.ae-wrap{height:90px}
+
+/* countdown + dismiss */
+.cd-row{text-align:center;font-family:var(--mono);font-size:.78rem;color:var(--muted);padding:0 26px 8px}
+#cdnum{color:var(--accent);font-size:1rem;font-weight:700}
+.prog{height:3px;background:var(--border);border-radius:2px;margin:5px 0;overflow:hidden}
+.prog-fill{height:100%;background:var(--danger);border-radius:2px;transition:width 1s linear}
+.m-dismiss{display:block;width:calc(100% - 52px);margin:0 26px 22px;background:transparent;border:1px solid var(--border);color:var(--text);border-radius:8px;padding:9px;cursor:pointer;font-family:var(--sans);font-weight:600;font-size:.83rem;transition:all .2s}
+.m-dismiss:hover{border-color:var(--accent);color:var(--accent)}
+
+/* modal chat */
+.mc-section{padding:0 26px 20px}
+.mc-ttl{font-size:.72rem;font-weight:700;color:var(--muted);font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+.mc-msgs{height:120px;overflow-y:auto;background:rgba(0,0,0,.3);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.mc-msgs::-webkit-scrollbar{width:3px}
+.mc-msgs::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.mc-row{display:flex;gap:7px}
+.mc-input{flex:1;background:rgba(0,0,0,.4);border:1px solid var(--border);border-radius:7px;padding:7px 11px;color:var(--text);font-family:var(--sans);font-size:.82rem;outline:none;transition:border-color .2s}
+.mc-input:focus{border-color:var(--accent)}
+.mc-send{padding:7px 14px;background:var(--accent);color:var(--bg);border:none;border-radius:7px;font-weight:700;cursor:pointer;font-family:var(--sans);font-size:.82rem}
+.mc-send:disabled{opacity:.4}
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <div class="logo">
+    <h1>🤖 CoBot Guard</h1>
+    <p>FANUC CR-7iA/L · Autoencoder + Trend Detection · All 6 Joints · Live Stream</p>
+  </div>
+  <div class="hdr-right">
+    <div class="live-dot" id="live-dot"></div>
+    <span id="hdr-status">LOADING...</span>
+    <span id="hdr-row">ROW —</span>
+  </div>
+</header>
+
+<div id="loading">
+  <div class="spinner"></div><br>
+  Fetching data from app.py...<br>
+  Training 6 autoencoders + computing trends (~30s)<br>
+  <small style="opacity:.5">One model per joint · Current + Temperature + Speed</small>
+</div>
+
+<div id="main-content" style="display:none">
+
+  <div class="controls">
+    <button class="btn btn-start" onclick="startStream()">▶ Start Stream</button>
+    <button class="btn btn-out"   onclick="pauseStream()">⏸ Pause</button>
+    <button class="btn btn-out"   onclick="resetStream()">↺ Reset</button>
+    <select id="spd" onchange="setSpeed()">
+      <option value="30">Fast (30ms)</option>
+      <option value="80" selected>Normal (80ms)</option>
+      <option value="250">Slow (250ms)</option>
+    </select>
+    <span id="alert-count">0 anomalies detected</span>
+  </div>
+
+  <!-- 6 JOINT PILLS -->
+  <div class="joint-row" id="joint-pills"></div>
+
+  <!-- MAIN CHART: AE score + trend line, all 6 joints -->
+  <div class="main-card">
+    <div class="card-hdr">
+      <div>
+        <div class="card-title">📊 Anomaly Score + Trend — All 6 Joints</div>
+        <div class="card-sub">
+          Solid line = AE score (0–100) · Dashed line = rolling trend (100-row mean) · Red threshold = 50
+        </div>
+      </div>
+      <div class="card-legend">
+        Score &gt; 50 = pattern never seen in healthy data<br>
+        Trend rising = signal getting worse over time<br>
+        <span style="color:var(--danger)">— —</span> threshold
+      </div>
+    </div>
+    <div class="main-canvas"><canvas id="main-chart"></canvas></div>
+    <div class="click-tip">💡 Click any spike above the red line → see that joint's Current / Temperature / Speed charts + chatbot</div>
+  </div>
+
+  <!-- LOG -->
+  <div class="section">
+    <div class="sec-hdr">
+      <div class="sec-ttl">📋 Anomaly Log</div>
+      <button class="btn btn-out" onclick="exportCSV()" style="font-size:.75rem;padding:5px 12px">⬇ Export CSV</button>
+    </div>
+    <table>
+      <thead><tr>
+        <th>Row</th><th>Joint</th><th>Function</th>
+        <th>AE Score</th><th>Trend</th><th>Issue</th><th>Root Cause</th>
+      </tr></thead>
+      <tbody id="log-body">
+        <tr><td colspan="7" class="empty-row">No anomalies yet — press ▶ Start Stream</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- CHAT -->
+  <div class="section">
+    <div class="sec-ttl" style="margin-bottom:10px">💬 Maintenance Assistant
+      <span style="font-size:.7rem;color:var(--muted);font-weight:400;margin-left:8px;font-family:var(--mono)">knows all 6 joints · AE scores · trend directions</span>
+    </div>
+    <div class="quick-row">
+      <button class="qbtn" onclick="qa('What is the most urgent problem and why?')">🚨 Most urgent?</button>
+      <button class="qbtn" onclick="qa('Is it safe to keep the robot running?')">🛑 Safe to run?</button>
+      <button class="qbtn" onclick="qa('What should I fix today, in priority order?')">🔧 Fix today?</button>
+      <button class="qbtn" onclick="qa('How much time before something breaks?')">⏱️ Time to failure?</button>
+    </div>
+    <div class="chat-msgs" id="chat-box">
+      <div class="msg b"><div class="msg-lbl">🤖 COBOT GUARD</div>Press ▶ to stream all 6 joints live. I watch AE anomaly scores AND trend direction for every joint.</div>
+    </div>
+    <div class="input-row">
+      <input id="cinput" type="text" placeholder="Ask anything… e.g. Which joint is trending worst?" onkeydown="if(event.key==='Enter')sendChat()">
+      <button id="csend" onclick="sendChat()">Send</button>
+    </div>
+  </div>
+
+</div><!-- /main-content -->
+</div><!-- /page -->
+
+<!-- MODAL -->
+<div id="overlay" onclick="if(event.target===this)dismiss()">
+<div id="modal">
+  <div class="m-top">
+    <div class="m-ico" id="m-ico">⚠️</div>
+    <div class="m-ttl" id="m-ttl">Anomaly Detected</div>
+    <div class="m-sub" id="m-sub">—</div>
+
+    <!-- trend badge row -->
+    <div class="m-trend-row" id="m-trend-row"></div>
+
+    <div class="m-grid">
+      <div class="m-block"><div class="m-lbl">What happened</div><div class="m-val" id="m-what">—</div></div>
+      <div class="m-block"><div class="m-lbl">Why (plain English)</div><div class="m-val" id="m-why">—</div></div>
+      <div class="m-block"><div class="m-lbl">What happens if ignored</div><div class="m-val" id="m-pred">—</div></div>
+      <div class="m-block"><div class="m-lbl">Detected by</div><div class="m-val" id="m-det">—</div></div>
+    </div>
+    <div class="m-act" id="m-act">—</div>
+  </div>
+
+  <!-- AE SCORE TREND CHART (mini) -->
+  <div class="ae-section">
+    <div class="dc-ttl" id="ae-chart-lbl">AE Anomaly Score Trend — Joint —</div>
+    <div class="ae-wrap"><canvas id="ae-mini"></canvas></div>
+  </div>
+
+  <!-- RAW SENSOR DETAIL CHARTS -->
+  <div class="dc-section">
+    <div class="dc-ttl" id="dc-ttl">Joint — · Raw Sensors with Rolling Trend</div>
+    <div class="dc-grid">
+      <div class="dc-card">
+        <div class="dc-lbl" id="dc-lbl-c">⚡ Current (A)</div>
+        <div class="dc-wrap"><canvas id="dc-current"></canvas></div>
+      </div>
+      <div class="dc-card">
+        <div class="dc-lbl" id="dc-lbl-t">🌡️ Temperature (°C)</div>
+        <div class="dc-wrap"><canvas id="dc-temp"></canvas></div>
+      </div>
+      <div class="dc-card">
+        <div class="dc-lbl" id="dc-lbl-s">💨 Speed</div>
+        <div class="dc-wrap"><canvas id="dc-speed"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CHAT -->
+  <div class="mc-section">
+    <div class="mc-ttl">💬 Ask about this joint</div>
+    <div class="mc-msgs" id="mc-msgs">
+      <div class="msg b"><div class="msg-lbl">🤖 COBOT GUARD</div>Ask me anything about this specific joint or anomaly.</div>
+    </div>
+    <div class="mc-row">
+      <input class="mc-input" id="mc-input" type="text" placeholder="e.g. How long can we keep running?" onkeydown="if(event.key==='Enter')sendModalChat()">
+      <button class="mc-send" id="mc-send" onclick="sendModalChat()">Ask</button>
+    </div>
+  </div>
+
+  <div class="cd-row" id="cd-row">
+    Resuming in <span id="cdnum">30</span>s
+    <div class="prog"><div class="prog-fill" id="prog" style="width:100%"></div></div>
+  </div>
+  <button class="m-dismiss" onclick="dismiss()">Dismiss &amp; Resume</button>
+</div>
+</div>
+
+<script>
+// ── STATE ─────────────────────────────────────────────────────
+let STREAM=[], CONFIG={};
+let idx=0,running=false,paused=false,iv=null,spd=80;
+let anomalyLog=[],fired=new Set(),cdTimer=null,cdVal=30;
+let mainChart=null,aeMiniChart=null,dcCharts={};
+let modalJoint=null;
+let chatHistory=[],mcHistory=[];
+const WIN=150, JOINTS=['J0','J1','J2','J3','J4','J5'];
+
+// ── INIT ──────────────────────────────────────────────────────
+async function init(){
+  try{
+    const [sRes,cRes]=await Promise.all([fetch('/api/stream'),fetch('/api/thresholds')]);
+    STREAM=await sRes.json(); CONFIG=await cRes.json();
+    document.getElementById('loading').style.display='none';
+    document.getElementById('main-content').style.display='block';
+    document.getElementById('hdr-status').textContent='READY';
+    buildPills(); buildMainChart(); buildDetailCharts(); buildAEMini();
+  }catch(e){
+    document.getElementById('loading').innerHTML=
+      '<p style="color:var(--danger)">❌ Cannot connect to app.py.<br><code>python app.py</code></p>';
+  }
+}
+
+// ── PILLS ─────────────────────────────────────────────────────
+function buildPills(){
+  const c=document.getElementById('joint-pills');
+  JOINTS.forEach(j=>{
+    const cfg=CONFIG[j];
+    const ts=cfg.trend_status.toLowerCase();
+    const ta=ts==='rising'?'⬆':ts==='falling'?'⬇':'➡';
+    c.innerHTML+=`
+    <div class="joint-pill" id="pill-${j}" onclick="openDetail('${j}',null,false)">
+      <div class="pill-joint">${j}</div>
+      <div class="pill-name">${cfg.name}</div>
+      <div class="pill-row">
+        <div class="pill-score ok" id="pscore-${j}">—</div>
+        <div class="pill-trend ${ts}" id="ptrend-${j}">${ta} ${cfg.trend_status}</div>
+      </div>
+      <div class="pill-bar-wrap"><div class="pill-bar" id="pbar-${j}" style="width:0%;background:${cfg.color}"></div></div>
+    </div>`;
+  });
+}
+
+function updatePill(j,score,slope){
+  const el=document.getElementById(`pscore-${j}`);
+  const bar=document.getElementById(`pbar-${j}`);
+  const tr=document.getElementById(`ptrend-${j}`);
+  if(!el)return;
+  el.textContent=score.toFixed(0)+'/100';
+  el.className='pill-score '+(score>80?'danger':score>50?'warn':'ok');
+  const col=score>80?'var(--danger)':score>50?'var(--warn)':CONFIG[j].color;
+  bar.style.width=Math.min(score,100)+'%';
+  bar.style.background=col;
+  // live trend arrow from slope
+  if(slope!==undefined){
+    const ts=slope>0.003?'rising':slope<-0.003?'falling':'stable';
+    const ta=ts==='rising'?'⬆':ts==='falling'?'⬇':'➡';
+    tr.textContent=ta+' '+ts.toUpperCase();
+    tr.className='pill-trend '+ts;
+  }
+}
+
+// ── MAIN CHART ────────────────────────────────────────────────
+function buildMainChart(){
+  const ctx=document.getElementById('main-chart').getContext('2d');
+  const ds=[];
+  JOINTS.forEach(j=>{
+    // Solid: raw AE score
+    ds.push({label:`${j} score`,data:[],borderColor:CONFIG[j].color,
+             borderWidth:1.5,pointRadius:0,tension:0.3,fill:false});
+    // Dashed: smoothed trend line
+    ds.push({label:`${j} trend`,data:[],borderColor:CONFIG[j].color,
+             borderWidth:1,borderDash:[4,3],pointRadius:0,fill:false,opacity:.5});
+  });
+  // Threshold at 50
+  ds.push({label:'Threshold (50)',data:[],borderColor:'#ff3355',
+           borderWidth:1.5,borderDash:[6,4],pointRadius:0,fill:false});
+
+  mainChart=new Chart(ctx,{
+    type:'line',
+    data:{labels:[],datasets:ds},
+    options:{
+      responsive:true,maintainAspectRatio:false,animation:false,
+      onClick:(e,els)=>{
+        if(!els.length)return;
+        const di=els[0].dataIndex;
+        const dsi=els[0].datasetIndex;
+        const ji=Math.floor(dsi/2); // each joint = 2 datasets
+        if(ji>=JOINTS.length)return;
+        const j=JOINTS[ji];
+        const score=mainChart.data.datasets[ji*2].data[di];
+        if(score>50) openDetail(j,mainChart.data.labels[di],true);
+      },
+      plugins:{
+        legend:{display:true,position:'top',
+          labels:{color:'#4a6080',font:{family:'Share Tech Mono',size:9},boxWidth:10,
+            filter:(item)=>!item.text.includes('trend')} // hide trend from legend
+        },
+        tooltip:{backgroundColor:'#0f1829',borderColor:'#1a2840',borderWidth:1,
+          titleColor:'#00d4ff',bodyColor:'#dde6f0',
+          callbacks:{label:c=>` ${c.dataset.label}: ${c.parsed.y?.toFixed(1)}`}}
+      },
+      scales:{
+        x:{ticks:{color:'#4a6080',maxTicksLimit:6,font:{family:'Share Tech Mono',size:10}},grid:{color:'rgba(26,40,64,.5)'}},
+        y:{min:0,max:110,ticks:{color:'#4a6080',font:{family:'Share Tech Mono',size:10}},grid:{color:'rgba(26,40,64,.5)'}}
+      }
+    }
+  });
+}
+
+function pushMain(num,scores,trends){
+  mainChart.data.labels.push(num);
+  JOINTS.forEach((j,i)=>{
+    mainChart.data.datasets[i*2].data.push(scores[j]);          // raw AE
+    mainChart.data.datasets[i*2+1].data.push(trends[j].smooth); // trend line
+  });
+  mainChart.data.datasets[JOINTS.length*2].data.push(50);        // threshold
+  if(mainChart.data.labels.length>WIN){
+    mainChart.data.labels.shift();
+    mainChart.data.datasets.forEach(d=>d.data.shift());
+  }
+  mainChart.update('none');
+}
+
+// ── DETAIL CHARTS ─────────────────────────────────────────────
+function buildDetailCharts(){
+  ['current','temp','speed'].forEach(type=>{
+    if(dcCharts[type]) dcCharts[type].destroy();
+    const col=type==='current'?'#00d4ff':type==='temp'?'#ff6b35':'#a78bfa';
+    dcCharts[type]=new Chart(
+      document.getElementById(`dc-${type}`).getContext('2d'),{
+        type:'line',
+        data:{labels:[],datasets:[
+          {label:'raw',data:[],borderColor:col,backgroundColor:col+'20',
+           borderWidth:1.5,pointRadius:0,tension:0.3,fill:true},
+          {label:'trend (rolling mean)',data:[],borderColor:'#ffffff',
+           borderWidth:1.5,borderDash:[3,3],pointRadius:0,fill:false},
+          {label:'healthy max',data:[],borderColor:'#ff3355',
+           borderWidth:1,borderDash:[4,3],pointRadius:0,fill:false}
+        ]},
+        options:{
+          responsive:true,maintainAspectRatio:false,animation:false,
+          plugins:{legend:{display:false},
+            tooltip:{backgroundColor:'#0f1829',borderColor:'#1a2840',borderWidth:1,
+              titleColor:'#00d4ff',bodyColor:'#dde6f0'}},
+          scales:{
+            x:{ticks:{color:'#4a6080',maxTicksLimit:4,font:{family:'Share Tech Mono',size:9}},grid:{color:'rgba(26,40,64,.4)'}},
+            y:{ticks:{color:'#4a6080',font:{family:'Share Tech Mono',size:9}},grid:{color:'rgba(26,40,64,.4)'}}
+          }
+        }
+      }
+    );
+  });
+}
+
+function buildAEMini(){
+  if(aeMiniChart) aeMiniChart.destroy();
+  aeMiniChart=new Chart(
+    document.getElementById('ae-mini').getContext('2d'),{
+      type:'line',
+      data:{labels:[],datasets:[
+        {label:'AE score',data:[],borderColor:'#ff3355',backgroundColor:'rgba(255,51,85,.15)',
+         borderWidth:1.5,pointRadius:0,tension:0.3,fill:true},
+        {label:'trend',data:[],borderColor:'#ffaa00',
+         borderWidth:1.5,borderDash:[3,3],pointRadius:0,fill:false},
+        {label:'threshold',data:[],borderColor:'#ff3355',
+         borderWidth:1,borderDash:[5,4],pointRadius:0,fill:false}
+      ]},
+      options:{
+        responsive:true,maintainAspectRatio:false,animation:false,
+        plugins:{legend:{display:false}},
+        scales:{
+          x:{ticks:{color:'#4a6080',maxTicksLimit:4,font:{family:'Share Tech Mono',size:9}},grid:{color:'rgba(26,40,64,.4)'}},
+          y:{min:0,max:110,ticks:{color:'#4a6080',font:{family:'Share Tech Mono',size:9}},grid:{color:'rgba(26,40,64,.4)'}}
+        }
+      }
+    }
+  );
+}
+
+function loadDetailCharts(j){
+  const visible=STREAM.slice(Math.max(0,idx-WIN),idx);
+  const hmax=CONFIG[j].healthy_max;
+  const labels=visible.map(r=>r.num);
+
+  const raw_c=visible.map(r=>r.sensors[j].current);
+  const raw_t=visible.map(r=>r.sensors[j].temp);
+  const raw_s=visible.map(r=>r.sensors[j].speed);
+  const tr_c =visible.map(r=>r.trend[j].curr_roll);
+  const tr_t =visible.map(r=>r.trend[j].temp_roll);
+  const tr_s =visible.map(r=>r.trend[j].spd_roll);
+
+  [['current',raw_c,tr_c,hmax.current],
+   ['temp',   raw_t,tr_t,hmax.temp],
+   ['speed',  raw_s,tr_s,hmax.speed]].forEach(([type,raw,trend,hm])=>{
+    const c=dcCharts[type];
+    c.data.labels=labels;
+    c.data.datasets[0].data=raw;
+    c.data.datasets[1].data=trend;
+    c.data.datasets[2].data=labels.map(()=>hm);
+    c.update('none');
+  });
+
+  // AE mini chart
+  const ae_raw  =visible.map(r=>r.scores[j]);
+  const ae_trend=visible.map(r=>r.trend[j].smooth);
+  aeMiniChart.data.labels=labels;
+  aeMiniChart.data.datasets[0].data=ae_raw;
+  aeMiniChart.data.datasets[1].data=ae_trend;
+  aeMiniChart.data.datasets[2].data=labels.map(()=>50);
+  aeMiniChart.update('none');
+
+  document.getElementById('ae-chart-lbl').textContent=
+    `AE Anomaly Score + Trend — Joint ${j} (${CONFIG[j].name})`;
+  document.getElementById('dc-ttl').textContent=
+    `Joint ${j} (${CONFIG[j].name}) — Raw Sensor Values + Rolling Trend (dashed white)`;
+  document.getElementById('dc-lbl-c').textContent=
+    `⚡ Current (A) — healthy max: ${hmax.current}A`;
+  document.getElementById('dc-lbl-t').textContent=
+    `🌡️ Temperature (°C) — healthy max: ${hmax.temp}°C`;
+  document.getElementById('dc-lbl-s').textContent=
+    `💨 Speed — healthy max: ${hmax.speed}`;
+}
+
+// ── TICK ──────────────────────────────────────────────────────
+function tick(){
+  if(!running||paused||idx>=STREAM.length)return;
+  const row=STREAM[idx];
+  pushMain(row.num,row.scores,row.trend);
+  JOINTS.forEach(j=>updatePill(j,row.scores[j],row.trend[j].slope));
+  document.getElementById('hdr-row').textContent='ROW '+row.num;
+
+  JOINTS.forEach(j=>{
+    if(row.scores[j]>50){
+      const key=j+':'+Math.floor(row.num/60);
+      if(!fired.has(key)){
+        fired.add(key);
+        const ts=row.trend[j].slope>0.003?'RISING ⬆':row.trend[j].slope<-0.003?'FALLING ⬇':'STABLE ➡';
+        logAnomaly(j,row.num,row.scores[j],ts);
+        document.getElementById('pill-'+j).classList.add('firing');
+        setTimeout(()=>document.getElementById('pill-'+j).classList.remove('firing'),3000);
+        document.getElementById('live-dot').classList.add('alert');
+        pauseStream();
+        openDetail(j,row.num,true);
+      }
+    }
+  });
+  idx++;
+}
+
+// ── ANOMALY LOG ───────────────────────────────────────────────
+function logAnomaly(j,row,score,ts){
+  const cfg=CONFIG[j];
+  const ctx=cfg.context;
+  anomalyLog.push({
+    row,joint:j,name:cfg.name,score,trend_status:ts,
+    issue:  ctx?ctx.issue:`Joint ${j} anomaly (score ${score.toFixed(0)}/100)`,
+    cause:  ctx?ctx.why:`AE reconstruction error exceeded healthy threshold`,
+  });
+  document.getElementById('alert-count').textContent=
+    anomalyLog.length+' anomal'+(anomalyLog.length===1?'y':'ies')+' detected';
+  renderLog();
+}
+
+function renderLog(){
+  const b=document.getElementById('log-body');
+  if(!anomalyLog.length){
+    b.innerHTML='<tr><td colspan="7" class="empty-row">No anomalies yet</td></tr>';return;
+  }
+  b.innerHTML=anomalyLog.slice().reverse().map(e=>`
+    <tr onclick="openDetail('${e.joint}',${e.row},false)">
+      <td style="font-family:var(--mono);color:var(--accent)">${e.row}</td>
+      <td><b>${e.joint}</b></td>
+      <td style="color:var(--muted);font-size:.72rem">${e.name}</td>
+      <td class="tag-d">${e.score.toFixed(0)}/100</td>
+      <td style="font-family:var(--mono);font-size:.7rem;color:${e.trend_status.includes('RISING')?'var(--danger)':e.trend_status.includes('FALLING')?'var(--ok)':'var(--muted)'}">${e.trend_status}</td>
+      <td style="color:var(--warn);font-size:.75rem">${e.issue}</td>
+      <td style="color:var(--muted);font-size:.72rem">${e.cause.substring(0,70)}...</td>
+    </tr>`).join('');
+}
+
+// ── MODAL ─────────────────────────────────────────────────────
+function openDetail(j,row,autoResume){
+  modalJoint=j; mcHistory=[];
+  const cfg=CONFIG[j];
+  const ctx=cfg.context;
+  const ts=cfg.trend_status.toLowerCase();
+
+  document.getElementById('m-ico').textContent=ctx?(j==='J1'?'⚡':'🌡️'):'⚠️';
+  document.getElementById('m-ttl').textContent=ctx?ctx.issue:`Joint ${j} — Anomaly Detected`;
+  document.getElementById('m-sub').textContent=
+    `Joint ${j} — ${cfg.name}`+(row?` · Row ${row}`:'')+
+    ' · AE score > 50 = pattern never seen in healthy data';
+
+  // Trend badges
+  const slope=cfg.late_slope;
+  const slopeTxt=slope>0.003?`⬆ RISING (+${slope.toFixed(4)}/row)`:
+                 slope<-0.003?`⬇ FALLING (${slope.toFixed(4)}/row)`:
+                 `➡ STABLE (${slope.toFixed(4)}/row)`;
+  const slopeClass=slope>0.003?'rising':slope<-0.003?'falling':'stable';
+  document.getElementById('m-trend-row').innerHTML=`
+    <div class="trend-badge ${slopeClass}">Trend: ${slopeTxt}</div>
+    <div class="trend-badge ${slopeClass}">Overall: ${cfg.trend_status}</div>`;
+
+  if(ctx){
+    document.getElementById('m-what').textContent=ctx.what;
+    document.getElementById('m-why').textContent=ctx.why;
+    document.getElementById('m-pred').textContent=ctx.predict;
+    document.getElementById('m-act').textContent='✅ ACTION: '+ctx.action;
+  }else{
+    const hmax=cfg.healthy_max;
+    document.getElementById('m-what').textContent=
+      `Joint ${j} (${cfg.name}) AE reconstruction error exceeded healthy threshold.`+
+      ` Healthy maxes — Current: ${hmax.current}A, Temp: ${hmax.temp}°C, Speed: ${hmax.speed}.`;
+    document.getElementById('m-why').textContent=
+      `The autoencoder was trained on 8,000 healthy rows only. It cannot reconstruct this pattern, meaning it was never seen during normal operation.`;
+    document.getElementById('m-pred').textContent=
+      `Requires investigation. Check the sensor charts below for which reading is abnormal.`;
+    document.getElementById('m-act').textContent=
+      `✅ ACTION: Inspect Joint ${j} (${cfg.name}). Compare sensor readings against the charts below.`;
+  }
+  document.getElementById('m-det').textContent=
+    `Windowed autoencoder · 3 sensors (Current, Temp, Speed) · Threshold = val_max (zero false negatives design)`;
+
+  document.getElementById('cd-row').style.display=autoResume?'block':'none';
+  document.getElementById('mc-msgs').innerHTML=
+    `<div class="msg b"><div class="msg-lbl">🤖 COBOT GUARD</div>I'm focused on Joint ${j} (${cfg.name}). Ask me anything.</div>`;
+
+  loadDetailCharts(j);
+  document.getElementById('overlay').classList.add('open');
+  if(autoResume) startCD();
+}
+
+// ── COUNTDOWN ─────────────────────────────────────────────────
+function startCD(){
+  cdVal=30;
+  document.getElementById('cdnum').textContent=30;
+  document.getElementById('prog').style.width='100%';
+  clearInterval(cdTimer);
+  cdTimer=setInterval(()=>{
+    cdVal--;
+    document.getElementById('cdnum').textContent=cdVal;
+    document.getElementById('prog').style.width=(cdVal/30*100)+'%';
+    if(cdVal<=0){clearInterval(cdTimer);dismiss();}
+  },1000);
+}
+function dismiss(){
+  clearInterval(cdTimer);
+  document.getElementById('overlay').classList.remove('open');
+  resumeStream();
+}
+
+// ── STREAM CONTROLS ───────────────────────────────────────────
+function startStream(){
+  if(running)return;
+  running=true;paused=false;
+  document.getElementById('hdr-status').textContent='STREAMING';
+  clearInterval(iv);iv=setInterval(tick,spd);
+}
+function pauseStream(){paused=true;document.getElementById('hdr-status').textContent='PAUSED';}
+function resumeStream(){if(!running)return;paused=false;document.getElementById('hdr-status').textContent='STREAMING';}
+function resetStream(){
+  clearInterval(iv);clearInterval(cdTimer);
+  running=false;paused=false;idx=0;anomalyLog=[];fired=new Set();
+  mainChart.data.labels=[];mainChart.data.datasets.forEach(d=>d.data=[]);mainChart.update('none');
+  JOINTS.forEach(j=>{updatePill(j,0);document.getElementById('pill-'+j).classList.remove('firing');});
+  document.getElementById('hdr-row').textContent='ROW —';
+  document.getElementById('hdr-status').textContent='READY';
+  document.getElementById('live-dot').classList.remove('alert');
+  document.getElementById('alert-count').textContent='0 anomalies detected';
+  document.getElementById('log-body').innerHTML=
+    '<tr><td colspan="7" class="empty-row">No anomalies yet — press ▶ Start Stream</td></tr>';
+  document.getElementById('overlay').classList.remove('open');
+}
+function setSpeed(){spd=parseInt(document.getElementById('spd').value);if(running&&!paused){clearInterval(iv);iv=setInterval(tick,spd);}}
+
+// ── CSV EXPORT ────────────────────────────────────────────────
+function exportCSV(){
+  if(!anomalyLog.length){alert('No anomalies yet.');return;}
+  const h=['Row','Joint','Function','AE Score','Trend','Issue','Root Cause'];
+  const rows=anomalyLog.map(e=>[e.row,e.joint,e.name,e.score.toFixed(0),e.trend_status,e.issue,e.cause]
+    .map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));
+  const a=document.createElement('a');
+  a.href='data:text/csv;charset=utf-8,'+encodeURIComponent([h.join(','),...rows].join('\n'));
+  a.download='cobot_anomaly_log.csv';a.click();
+}
+
+// ── CHAT HELPERS ──────────────────────────────────────────────
+async function callChat(question,history){
+  try{
+    const r=await fetch('/api/chat',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({question,anomaly_log:anomalyLog,history})
+    });
+    const d=await r.json();
+    return d.answer||'No response.';
+  }catch(e){return 'Chat error — is app.py running?';}
+}
+function addMsg(boxId,txt,role){
+  const box=document.getElementById(boxId);
+  const d=document.createElement('div');
+  d.className='msg '+role;
+  d.innerHTML=role==='b'?`<div class="msg-lbl">🤖 COBOT GUARD</div>${txt}`:txt;
+  box.appendChild(d);box.scrollTop=box.scrollHeight;
+}
+
+// ── MAIN CHAT ─────────────────────────────────────────────────
+async function sendChat(){
+  const inp=document.getElementById('cinput');
+  const q=inp.value.trim();if(!q)return;
+  inp.value='';addMsg('chat-box',q,'u');
+  document.getElementById('csend').disabled=true;
+  const ans=await callChat(q,chatHistory);
+  chatHistory.push({role:'user',content:q});
+  chatHistory.push({role:'assistant',content:ans});
+  addMsg('chat-box',ans,'b');
+  document.getElementById('csend').disabled=false;
+}
+function qa(q){document.getElementById('cinput').value=q;sendChat();}
+
+// ── MODAL CHAT ────────────────────────────────────────────────
+async function sendModalChat(){
+  const inp=document.getElementById('mc-input');
+  const q=inp.value.trim();if(!q)return;
+  inp.value='';addMsg('mc-msgs',q,'u');
+  document.getElementById('mc-send').disabled=true;
+  const ans=await callChat(`About Joint ${modalJoint} (${CONFIG[modalJoint].name}): ${q}`,mcHistory);
+  mcHistory.push({role:'user',content:q});
+  mcHistory.push({role:'assistant',content:ans});
+  addMsg('mc-msgs',ans,'b');
+  document.getElementById('mc-send').disabled=false;
+}
+
+init();
+</script>
+</body>
+</html>
