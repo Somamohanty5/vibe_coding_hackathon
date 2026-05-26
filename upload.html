@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Upload Data - Predictive Maintenance</title>
+  <style>
+    body { font-family: system-ui; padding: 24px; max-width: 900px; margin: 0 auto; }
+    .card { border: 1px solid #ddd; border-radius: 12px; padding: 18px; }
+    .row { margin: 12px 0; }
+    button { padding: 10px 14px; border-radius: 10px; border: 0; cursor: pointer; }
+    .btn { background: #111; color: #fff; }
+    .muted { color: #666; }
+    .ok { color: #16a34a; font-weight: 700; }
+    .err { color: #dc2626; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>Upload CSVs</h1>
+  <p class="muted">Upload <b>training_data.csv</b> (healthy) and <b>actual_data.csv</b> (to analyze). After upload, the model will rebuild and you’ll be redirected to the dashboard.</p>
+
+  <div class="card">
+    <div class="row">
+      <label><b>Training CSV:</b></label><br/>
+      <input type="file" id="trainFile" accept=".csv" />
+    </div>
+
+    <div class="row">
+      <label><b>Actual CSV:</b></label><br/>
+      <input type="file" id="actualFile" accept=".csv" />
+    </div>
+
+    <div class="row">
+      <button class="btn" onclick="uploadCSVs()">Upload & Build</button>
+    </div>
+
+    <div class="row" id="status"></div>
+  </div>
+
+<script>
+async function uploadCSVs(){
+  const t = document.getElementById("trainFile").files[0];
+  const a = document.getElementById("actualFile").files[0];
+  const status = document.getElementById("status");
+
+  if(!t || !a){
+    status.innerHTML = '<span class="err">Please select BOTH files.</span>';
+    return;
+  }
+
+  status.innerHTML = '<span class="muted">Uploading… then building models (can take ~20–60s)…</span>';
+
+  const fd = new FormData();
+  fd.append("training", t);
+  fd.append("actual", a);
+
+  const res = await fetch("/api/upload", { method:"POST", body: fd });
+  const j = await res.json();
+
+  if(!j.ok){
+    status.innerHTML = '<span class="err">Upload failed: ' + (j.error || "unknown error") + '</span>';
+    return;
+  }
+
+  status.innerHTML = '<span class="ok">Build complete. Redirecting to dashboard…</span>';
+  setTimeout(() => window.location.href = "/", 700);
+}
+</script>
+</body>
+</html>
